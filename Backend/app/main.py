@@ -17,10 +17,11 @@ for _p in [str(_PARENT_DIR), str(_CURRENT_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.sitemap import render_sitemap_payload
 from app.api.v1.api import api_router
 
 
@@ -158,6 +159,16 @@ async def version():
         "service": settings.PROJECT_NAME,
         "version": "1.0.0",
     }
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+async def sitemap_xml(request: Request, format: str | None = Query(None)):
+    body, headers = render_sitemap_payload(
+        format_param=format,
+        accept=request.headers.get("accept", ""),
+        user_agent=request.headers.get("user-agent", ""),
+    )
+    return Response(content=body, headers=headers)
 
 
 if __name__ == "__main__":
