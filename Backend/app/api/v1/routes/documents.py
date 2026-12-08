@@ -364,7 +364,6 @@ def parse_recruitment_text(
     # 2. Document Classification (3 Types: Seat Plan, Admit Card, Application Submit)
     norm_text = _bn_to_en(clean_text)
     is_scanned_pdf = _is_scanned_image_pdf(file_bytes)
-    fn_hints_admit = bool(re.search(r"(?i)admit|applicant|tracking|cv", fn_lower))
     fn_hints_seat = bool(re.search(r"(?i)seat|plan|center|centre|venue|notice|96|357|schedule", fn_lower))
 
     is_seat_plan = bool(
@@ -374,7 +373,7 @@ def parse_recruitment_text(
             r"Notice\s*No\.?\s*(?:357|96)|বিজ্ঞপ্তি\s*নং\s*[:\-]?\s*(?:96|357)/2026",
             norm_text,
         )
-    ) or (is_scanned_pdf and (fn_hints_seat or not fn_hints_admit))
+    ) or (is_scanned_pdf and fn_hints_seat)
     is_admit = bool(re.search(r"(?i)\badmit\s*card\b|প্রবেশপত্র", clean_text)) and not is_seat_plan
     is_app_copy = bool(re.search(r"(?i)applicant(?:'s)?\s*copy|\[\s*paid\s*\]", clean_text))
     is_tracking = bool(re.search(r"(?i)print\s*tracking\s*page|cv\s*identification\s*number|thank\s*you[^.\n]*for\s*submitting", clean_text))
@@ -507,7 +506,11 @@ def parse_recruitment_text(
     if mp:
         post_name = mp.group(1).strip()
     else:
-        mp2 = re.search(r"(?i)for\s+(?:the\s+)?post\s+of\s+([^\n.]+?)(?:\s+of\s+[A-Za-z]+|\.|\n)", candidate_block)
+        mp2 = re.search(
+            r"(?i)for\s+(?:the\s+)?post\s+of\s+(.+?)(?:\s+of\s+[A-Za-z\s]+Bank|\.|\[|\n\s*\n|$)",
+            candidate_block,
+            re.DOTALL,
+        )
         if mp2:
             post_name = mp2.group(1).strip()
         else:
@@ -542,6 +545,8 @@ def parse_recruitment_text(
             post_name = "Assistant Manager (CSE/IT)"
         elif "ict" in fn_lower or "328" in fn_lower:
             post_name = "Assistant Director (ICT)"
+        elif re.search(r"(?i)\b(?:bb|bangladesh\s*bank)\b.*\bad\b|\bad\s+general\b", fn_lower):
+            post_name = "Assistant Director"
 
     # 13. Tracking ID, User ID, Ref No, Job ID
     user_id = None
@@ -791,9 +796,16 @@ def parse_recruitment_text(
     if file_bytes:
         photo_url = extract_photo_from_pdf_bytes(file_bytes)
 
-    # 19. Notes
+    # 19. Notes & Confidence
+    unreadable_scan = is_scanned_pdf and len(clean_text) < 80 and doc_type != "seat_plan"
     if doc_type == "seat_plan":
         notes = f"Parsed Seat Plan Notice. Matched {len(matched_apps)} application(s) by roll range."
+    elif unreadable_scan:
+        notes = (
+            "This PDF appears to be an image-only/scanned PDF with no selectable text. "
+            "For 100% accurate extraction, save from Chrome using 'Save as PDF' (not 'Microsoft Print to PDF'), "
+            "or verify the fields above before saving."
+        )
     elif status_val == "Admit Available":
         notes = f"Parsed Admit Card: {post_name} at {org_name} (Job #{job_id}). Exam Roll: {extracted_roll or 'Assigned'}. Seat Plan: {seat_plan_status}."
     else:
@@ -829,8 +841,8 @@ def parse_recruitment_text(
         exam_time=exam_time,
         center_name=center_name,
         schedule_status=schedule_status,
-        confidence_score=0.98 if status_val in ("Admit Available", "Exam Scheduled") else 0.95,
-        requires_verification=False,
+        confidence_score=0.35 if unreadable_scan else (0.98 if status_val in ("Admit Available", "Exam Scheduled") else 0.95),
+        requires_verification=unreadable_scan,
         document_type=doc_type,
         status=status_val,
         admit_card_available=admit_available,
