@@ -85,7 +85,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               key={item.key}
               onClick={() => onTabChange(item.key)}
-              className={`flex flex-col items-center justify-center py-1 relative rounded-xl transition-all duration-150 ${
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center py-1 relative rounded-xl transition-all duration-150 ${
                 isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200 active:scale-95'
               }`}
             >

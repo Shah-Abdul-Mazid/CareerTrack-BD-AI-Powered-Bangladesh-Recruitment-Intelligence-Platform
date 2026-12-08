@@ -14,7 +14,11 @@ import {
   AuthResponse,
 } from '../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const isNativeCapacitor =
+  typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (isNativeCapacitor ? 'https://bd-niyog-chakri-ledger-jobplanner-schedule.vercel.app/api/v1' : '/api/v1');
 
 export interface FilterParams {
   search?: string;

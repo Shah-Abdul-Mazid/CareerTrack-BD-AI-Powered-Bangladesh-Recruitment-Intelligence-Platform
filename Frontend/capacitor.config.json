@@ -1,0 +1,11 @@
+{
+  "appId": "bd.careertrack.jobplanner",
+  "appName": "CareerTrack BD",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

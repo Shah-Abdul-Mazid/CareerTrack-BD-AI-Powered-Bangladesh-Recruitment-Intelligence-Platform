@@ -86,7 +86,7 @@
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all select-none;
     background: var(--accent);
-    min-height: 40px;
+    min-height: 44px;
   }
   .btn-primary:hover {
     background: var(--accent-light);
@@ -101,7 +101,7 @@
     @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all select-none;
     color: var(--text-secondary);
     border: 1px solid var(--border);
-    min-height: 40px;
+    min-height: 44px;
   }
   .btn-ghost:hover {
     color: var(--text-primary);
