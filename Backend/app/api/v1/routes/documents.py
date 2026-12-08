@@ -905,13 +905,27 @@ async def extract_document(
         else:
             res.submit_pdf_url = file_link
 
-    # Save or update in documents history
+    # Save or update in documents history (deduplicate by filename or same category + job_id + roll_number)
     if file is not None and file.filename:
         try:
             docs = _load_docs()
             category_val = "Seat Plan" if res.document_type == "seat_plan" else ("Admit Card" if res.status == "Admit Available" else "Application Copy")
-            existing = next((d for d in docs if d.get("file_name") == file.filename), None)
+            existing = next(
+                (
+                    d for d in docs
+                    if d.get("file_name") == file.filename
+                    or (
+                        res.job_id and res.job_id != "TBA"
+                        and res.roll_number
+                        and d.get("category") == category_val
+                        and str(d.get("job_id") or "") == str(res.job_id)
+                        and str(d.get("roll_number") or "") == str(res.roll_number)
+                    )
+                ),
+                None,
+            )
             if existing is not None:
+                existing["file_name"] = file.filename
                 existing["file_path"] = os.path.join("uploads", saved_filename)
                 existing["file_size"] = file_size
                 existing["category"] = category_val
