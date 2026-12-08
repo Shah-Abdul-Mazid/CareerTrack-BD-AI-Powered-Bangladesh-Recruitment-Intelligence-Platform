@@ -84,6 +84,9 @@ _extra_origins = [
     if o.strip()
 ]
 _all_origins = list(settings.BACKEND_CORS_ORIGINS) + [
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
     "https://job-planner-ivory.vercel.app",
     "https://bd-careertrack-jobplanner.vercel.app",
     "https://bd-career-jobplanner.vercel.app",
@@ -93,7 +96,7 @@ _all_origins = list(settings.BACKEND_CORS_ORIGINS) + [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_all_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app",
+    allow_origin_regex=r"https://.*\.vercel\.app|https?://localhost(:\d+)?|capacitor://localhost",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

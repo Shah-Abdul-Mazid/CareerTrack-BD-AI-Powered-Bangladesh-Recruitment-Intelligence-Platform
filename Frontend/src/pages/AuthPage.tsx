@@ -239,12 +239,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onContinueAsGuest }) => {
       {/* Top Navbar */}
       <header className="px-6 py-4 flex items-center justify-between border-b border-white/5 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-2xl flex items-center justify-center font-black text-base text-white shadow-lg shadow-purple-600/30"
-            style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)' }}
-          >
-            CT
-          </div>
+          <img
+            src="/Icons.png"
+            alt="CareerTrack BD"
+            className="w-10 h-10 rounded-2xl object-contain bg-white/95 p-1 shadow-lg shadow-purple-600/20 flex-shrink-0"
+          />
           <div>
             <div className="text-base font-extrabold text-white tracking-tight flex items-center gap-2">
               CareerTrack BD

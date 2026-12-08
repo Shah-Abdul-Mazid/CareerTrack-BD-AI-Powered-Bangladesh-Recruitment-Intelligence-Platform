@@ -29,9 +29,8 @@ export const AdmitCardPage: React.FC = () => {
     setCleaning(true);
     setCleanMessage(null);
     try {
-      const res = await fetch('/api/v1/items/clean', { method: 'POST' });
-      const data = await res.json();
-      setCleanMessage(data.message || 'Database cleaned to 0 items.');
+      const data: any = await api.cleanDatabase();
+      setCleanMessage(data?.message || 'Database cleaned to 0 items.');
       setExtracted(null);
       setSaved(false);
       await fetchDocs();

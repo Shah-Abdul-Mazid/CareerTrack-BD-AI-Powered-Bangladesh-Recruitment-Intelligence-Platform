@@ -175,10 +175,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* ── Brand ── */}
       <div className={`flex items-center h-16 border-b px-4 gap-3 flex-shrink-0`}
         style={{ borderColor: '#1f1f28' }}>
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)' }}>
-          <span className="text-white font-extrabold text-sm">K</span>
-        </div>
+        <img
+          src="/Icons.png"
+          alt="CareerTrack BD"
+          className="w-9 h-9 rounded-xl object-contain flex-shrink-0 bg-white/95 p-0.5 shadow-sm"
+        />
         {(isMobile || !collapsed) && (
           <div className="overflow-hidden flex-1">
             <div className="text-sm font-extrabold text-white tracking-tight whitespace-nowrap">CareerTrack BD</div>

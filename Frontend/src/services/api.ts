@@ -4,6 +4,7 @@
  * Backend routes use "items" (fastapi-struct naming) for job applications.
  */
 
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import {
   JobApplication,
   ApplicationCreatePayload,
@@ -15,7 +16,7 @@ import {
 } from '../types';
 
 const isNativeCapacitor =
-  typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+  typeof window !== 'undefined' && Capacitor.isNativePlatform();
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
   (isNativeCapacitor ? 'https://bd-niyog-chakri-ledger-jobplanner-schedule.vercel.app/api/v1' : '/api/v1');
@@ -130,12 +131,49 @@ export interface PredictResponse {
 // ── Core request helper ───────────────────────────────────────────────────────
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
+  const method = (options?.method || 'GET').toUpperCase();
   const token = typeof window !== 'undefined' ? localStorage.getItem('careertrack_auth_token') : null;
+  const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
+  const hasJsonBody = Boolean(options?.body) && !isFormData;
+
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(hasJsonBody ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...((options?.headers as Record<string, string>) || {}),
   };
+
+  // On native Android/iOS, use CapacitorHttp directly for non-FormData requests to avoid WebView CORS blocks
+  if (isNativeCapacitor && !isFormData) {
+    let parsedData: any = undefined;
+    if (typeof options?.body === 'string') {
+      try {
+        parsedData = JSON.parse(options.body);
+      } catch {
+        parsedData = options.body;
+      }
+    }
+    const nativeRes = await CapacitorHttp.request({
+      url,
+      method,
+      headers,
+      ...(parsedData !== undefined ? { data: parsedData } : {}),
+    });
+
+    if (nativeRes.status < 200 || nativeRes.status >= 300) {
+      const errData = nativeRes.data;
+      let errorDetail = `Error ${nativeRes.status}`;
+      if (errData && typeof errData === 'object') {
+        if (typeof errData.detail === 'string') errorDetail = errData.detail;
+        else if (Array.isArray(errData.detail)) errorDetail = errData.detail.map((e: any) => e.msg || e.message || JSON.stringify(e)).join(', ');
+        else if (typeof errData.message === 'string') errorDetail = errData.message;
+      } else if (typeof errData === 'string' && errData) {
+        errorDetail = errData;
+      }
+      throw new Error(errorDetail);
+    }
+    if (nativeRes.status === 204) return {} as T;
+    return nativeRes.data as T;
+  }
 
   const response = await fetch(url, { ...options, headers });
 

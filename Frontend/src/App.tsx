@@ -99,12 +99,11 @@ export function App() {
     return (
       <div className="min-h-screen w-full flex items-center justify-center" style={{ background: '#090714' }}>
         <div className="flex flex-col items-center gap-3">
-          <div
-            className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg text-white shadow-lg shadow-purple-600/30 animate-pulse"
-            style={{ background: 'linear-gradient(135deg, #7c3aed, #4f46e5)' }}
-          >
-            CT
-          </div>
+          <img
+            src="/Icons.png"
+            alt="CareerTrack BD"
+            className="w-12 h-12 rounded-2xl object-contain bg-white/95 p-1 shadow-lg shadow-purple-600/20 animate-pulse"
+          />
           <div className="text-sm font-semibold text-zinc-400">Loading CareerTrack BD...</div>
         </div>
       </div>
