@@ -905,24 +905,34 @@ async def extract_document(
         else:
             res.submit_pdf_url = file_link
 
-    # Save to documents history
+    # Save or update in documents history
     if file is not None and file.filename:
         try:
             docs = _load_docs()
-            if not any(d["file_name"] == file.filename for d in docs):
+            category_val = "Seat Plan" if res.document_type == "seat_plan" else ("Admit Card" if res.status == "Admit Available" else "Application Copy")
+            existing = next((d for d in docs if d.get("file_name") == file.filename), None)
+            if existing is not None:
+                existing["file_path"] = os.path.join("uploads", saved_filename)
+                existing["file_size"] = file_size
+                existing["category"] = category_val
+                existing["job_id"] = res.job_id
+                existing["roll_number"] = res.roll_number
+                existing["status"] = res.status
+                existing["created_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+            else:
                 new_doc = {
-                    "id": len(docs) + 1,
+                    "id": max((d.get("id", 0) for d in docs), default=0) + 1,
                     "file_name": file.filename,
                     "file_path": os.path.join("uploads", saved_filename),
                     "file_size": file_size,
-                    "category": "Seat Plan" if res.document_type == "seat_plan" else ("Admit Card" if res.status == "Admit Available" else "Application Copy"),
+                    "category": category_val,
                     "job_id": res.job_id,
                     "roll_number": res.roll_number,
                     "status": res.status,
                     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
                 }
                 docs.append(new_doc)
-                _save_docs(docs)
+            _save_docs(docs)
         except Exception as e:
             print(f"Warning: could not save document record: {e}")
 
@@ -943,6 +953,33 @@ async def get_uploaded_file(filename: str):
     return FileResponse(file_path, media_type=media_type, filename=filename)
 
 
+def _infer_missing_job_id(doc: dict) -> Optional[str]:
+    fn = str(doc.get("file_name") or "")
+    fn_lower = fn.lower()
+    # 1. Re-parse saved PDF if available on disk
+    rel_path = str(doc.get("file_path") or "")
+    candidate_paths = []
+    if rel_path:
+        candidate_paths.append(os.path.join(UPLOAD_DIR, os.path.basename(rel_path)))
+    for p in candidate_paths:
+        if os.path.exists(p):
+            try:
+                with open(p, "rb") as f:
+                    txt = extract_text_from_pdf_bytes(f.read())
+                parsed = parse_recruitment_text(txt, filename=fn)
+                if parsed.job_id and parsed.job_id != "TBA":
+                    return parsed.job_id
+            except Exception:
+                pass
+    # 2. Infer from filename / roll number
+    m = re.search(r"(?i)(?:job\s*id\s*[:\-_]?\s*|_|^|\b)(2610[1-9]|328)\b", fn)
+    if m:
+        return m.group(1)
+    if "ad ict" in fn_lower or str(doc.get("roll_number") or "") == "109733":
+        return "328"
+    return None
+
+
 @router.get(
     "",
     response_model=List[DocumentItemResponse],
@@ -952,6 +989,15 @@ async def list_documents(category: Optional[str] = None, authorization: Optional
     if not _is_admin(authorization):
         return []
     docs = _load_docs()
+    updated = False
+    for d in docs:
+        if str(d.get("job_id") or "").strip() in ("", "TBA", "None"):
+            inferred = _infer_missing_job_id(d)
+            if inferred:
+                d["job_id"] = inferred
+                updated = True
+    if updated:
+        _save_docs(docs)
     if category:
         cat_lower = category.lower().strip()
         docs = [d for d in docs if d.get("category", "").lower().strip() == cat_lower]

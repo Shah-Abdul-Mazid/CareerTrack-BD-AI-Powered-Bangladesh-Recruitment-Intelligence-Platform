@@ -57,6 +57,7 @@ export const Applications: React.FC<ApplicationsPageProps> = ({
   const [deleteConfirmApp, setDeleteConfirmApp] = useState<JobApplication | null>(null);
   const [isSeatPlanOpen, setIsSeatPlanOpen] = useState(false);
   const [seatPlanRoll, setSeatPlanRoll] = useState<number>(116683);
+  const [seatPlanJobId, setSeatPlanJobId] = useState<string | undefined>(undefined);
   const [cleaning, setCleaning] = useState(false);
   const [cleanMessage, setCleanMessage] = useState<string | null>(null);
 
@@ -274,7 +275,8 @@ export const Applications: React.FC<ApplicationsPageProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSeatPlanRoll(parseInt(String(rollVal || '116683'), 10) || 116683);
+                    setSeatPlanRoll(parseInt(String(rollVal || (app.job_id === '328' ? '109733' : '116683')), 10) || 116683);
+                    setSeatPlanJobId(app.job_id || undefined);
                     setIsSeatPlanOpen(true);
                   }}
                   className="text-[10px] font-bold text-amber-300 hover:text-white px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 transition-all flex items-center gap-1"
@@ -383,7 +385,8 @@ export const Applications: React.FC<ApplicationsPageProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setSeatPlanRoll(parseInt(String(rollVal || '116683'), 10) || 116683);
+                  setSeatPlanRoll(parseInt(String(rollVal || (app.job_id === '328' ? '109733' : '116683')), 10) || 116683);
+                  setSeatPlanJobId(app.job_id || undefined);
                   setIsSeatPlanOpen(true);
                 }}
                 className="text-[10px] font-bold text-amber-300 hover:text-white px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 transition-all flex items-center gap-1"
@@ -530,13 +533,14 @@ export const Applications: React.FC<ApplicationsPageProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setSeatPlanRoll(parseInt(rollDisplay || '116683', 10) || 116683);
+                  setSeatPlanRoll(parseInt(rollDisplay || (examApp.job_id === '328' ? '109733' : '116683'), 10) || 116683);
+                  setSeatPlanJobId(examApp.job_id || undefined);
                   setIsSeatPlanOpen(true);
                 }}
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 transition-colors flex items-center gap-1.5 shadow-sm"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                View 31 Centers Seat Plan
+                {examApp.job_id === '328' ? 'View 6 Centers Seat Plan' : 'View 31 Centers Seat Plan'}
               </button>
               <button
                 type="button"
@@ -917,7 +921,7 @@ export const Applications: React.FC<ApplicationsPageProps> = ({
         onClose={() => { setIsDetailOpen(false); setSelectedApp(null); }}
         onEdit={(app) => { setSelectedApp(app); setIsEditOpen(true); }} />
       <SeatPlanModal isOpen={isSeatPlanOpen} onClose={() => setIsSeatPlanOpen(false)}
-        defaultRoll={seatPlanRoll} />
+        defaultRoll={seatPlanRoll} jobId={seatPlanJobId} />
 
       {/* ── Delete confirm ── */}
       {deleteConfirmApp && (

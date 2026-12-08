@@ -226,8 +226,11 @@ export const api = {
     return request<SeatPlanResponse>(`/items/seat-plan${qs ? `?${qs}` : ''}`);
   },
 
-  getSeniorOfficerCenters: async (roll?: number): Promise<SeniorOfficerCenterResponse> => {
-    const res = await api.getSeatPlan(roll);
+  getSeniorOfficerCenters: async (
+    roll?: number,
+    options?: { jobId?: string; notice?: string },
+  ): Promise<SeniorOfficerCenterResponse> => {
+    const res = await api.getSeatPlan(roll, options);
     const rawList = res.centres || res.centers || [];
     const normalizedCentres = rawList.map((c: any, idx: number) => ({
       ...c,

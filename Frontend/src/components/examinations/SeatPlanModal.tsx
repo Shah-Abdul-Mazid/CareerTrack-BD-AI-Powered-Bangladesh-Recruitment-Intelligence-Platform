@@ -7,22 +7,28 @@ interface SeatPlanModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultRoll?: number;
+  jobId?: string;
+  notice?: string;
 }
 
 export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
   isOpen,
   onClose,
   defaultRoll = 116683,
+  jobId,
+  notice,
 }) => {
   const [data, setData] = useState<SeniorOfficerCenterResponse | null>(null);
   const [searchRoll, setSearchRoll] = useState(defaultRoll ? defaultRoll.toString() : '116683');
+  const [activeNotice, setActiveNotice] = useState<string | undefined>(notice);
+  const [activeJobId, setActiveJobId] = useState<string | undefined>(jobId);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const loadData = async (roll?: number) => {
+  const loadData = async (roll?: number, opts?: { jobId?: string; notice?: string }) => {
     setLoading(true);
     try {
-      const res = await api.getSeniorOfficerCenters(roll);
+      const res = await api.getSeniorOfficerCenters(roll, opts);
       setData(res);
     } catch {
       // fallback
@@ -33,17 +39,21 @@ export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      const initialRoll = defaultRoll || 116683;
+      const resolvedJobId = jobId || (defaultRoll === 109733 ? '328' : undefined);
+      const resolvedNotice = notice || (resolvedJobId === '328' ? '96/2026' : undefined);
+      const initialRoll = defaultRoll || (resolvedJobId === '328' ? 109733 : 116683);
+      setActiveJobId(resolvedJobId);
+      setActiveNotice(resolvedNotice);
       setSearchRoll(initialRoll.toString());
-      loadData(initialRoll);
+      loadData(initialRoll, { jobId: resolvedJobId, notice: resolvedNotice });
     }
-  }, [isOpen, defaultRoll]);
+  }, [isOpen, defaultRoll, jobId, notice]);
 
   const handleRollSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const rollNum = parseInt(searchRoll.trim(), 10);
     if (!isNaN(rollNum)) {
-      loadData(rollNum);
+      loadData(rollNum, { jobId: activeJobId, notice: activeNotice });
     }
   };
 
@@ -77,12 +87,33 @@ export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
     );
   });
 
+  const isBB328 = (data?.job_id || activeJobId) === '328' || (data?.notice_ref || activeNotice || '').includes('96/2026');
+  const displayOrg = data?.organization_name || (isBB328 ? 'Bangladesh Bank' : 'Combined 9 Banks & 2 FIs (BSCS)');
+  const displayPost = data?.post_name || (isBB328 ? 'Assistant Director (ICT)' : 'Senior Officer (General)');
+  const displayJobId = data?.job_id || (isBB328 ? '328' : '26101');
+  const displayNoticeRef = data?.notice_ref || (isBB328 ? 'Notice No. 96/2026' : 'Notice No. 357/2026');
+  const displayExamDate = data?.exam_date
+    ? (() => {
+        const d = new Date(`${data.exam_date}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return data.exam_date;
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        const weekday = d.toLocaleDateString('en-US', { weekday: 'long' });
+        return `${dd}/${mm}/${yyyy} (${weekday})`;
+      })()
+    : (isBB328 ? '11/12/2026 (Friday)' : '13/11/2026 (Friday)');
+  const displayTime = data?.exam_time || (isBB328 ? '04:00 PM – 05:00 PM' : '03:00 PM – 04:00 PM');
+  const displayReportBy = data?.report_by || (isBB328 ? '03:00 PM' : '02:00 PM');
+  const displayTotalCandidates = (data?.total_candidates ?? (isBB328 ? 12198 : 120529)).toLocaleString();
+  const displayTotalCentres = data?.total_centres ?? data?.centers?.length ?? (isBB328 ? 6 : 31);
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Official Seat Plan & Exam Center List"
-      description="Combined 9 Banks & 2 FIs (BSCS) — Senior Officer (General) (Job ID: 26101) — Notice No: 348/2026"
+      description={`${displayOrg} — ${displayPost} (Job ID: ${displayJobId}) — ${displayNoticeRef}`}
       maxWidth="max-w-4xl"
     >
       <div className="space-y-4">
@@ -91,29 +122,33 @@ export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2 mb-3">
             <div className="flex items-center space-x-2">
               <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-400/30">
-                Notice No: 348/2026
+                {displayNoticeRef}
               </span>
-              <span className="text-xs text-slate-300">Published: 27 October 2026</span>
-              <span className="text-xs text-purple-300 font-bold">• 903 Vacancies (Combined 9 Banks &amp; 2 FIs)</span>
+              <span className="text-xs text-slate-300">
+                {isBB328 ? 'Published: 08 December 2026' : 'Published: 27 October 2026'}
+              </span>
+              <span className="text-xs text-purple-300 font-bold">
+                • {isBB328 ? 'Preliminary MCQ (Bangladesh Bank)' : '903 Vacancies (Combined 9 Banks & 2 FIs)'}
+              </span>
             </div>
             <span className="text-xs text-amber-300 font-semibold flex items-center">
               <Calendar className="w-3.5 h-3.5 mr-1 text-amber-400" />
-              Exam: 13/11/2026 (Tomorrow, Friday)
+              Exam: {displayExamDate}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-200">
             <div className="flex items-center space-x-2">
               <Clock className="w-4 h-4 text-indigo-400" />
-              <span>Time: 03:00 PM – 04:00 PM</span>
+              <span>Time: {displayTime}</span>
             </div>
             <div className="flex items-center space-x-2">
               <Clock className="w-4 h-4 text-amber-400" />
-              <span>Reporting: By 02:00 PM</span>
+              <span>Reporting: By {displayReportBy}</span>
             </div>
             <div className="flex items-center space-x-2">
               <Users className="w-4 h-4 text-emerald-400" />
-              <span>Total Candidates: 120,529</span>
+              <span>Total Candidates: {displayTotalCandidates}</span>
             </div>
           </div>
         </div>
@@ -175,11 +210,11 @@ export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
           )}
         </div>
 
-        {/* Filter All 31 Centers */}
+        {/* Filter All Centers */}
         <div>
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              All 31 Exam Centers (Search by name, address, or roll number between limits)
+              All {displayTotalCentres} Exam Centers (Search by name, address, or roll number between limits)
             </h4>
             <div className="relative w-64">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -243,7 +278,7 @@ export const SeatPlanModal: React.FC<SeatPlanModalProps> = ({
         {/* Footer */}
         <div className="flex items-center justify-between pt-3 border-t border-slate-100">
           <span className="text-[11px] text-slate-400">
-            Source: Bankers' Selection Committee Secretariat (Notice Ref: 348/2026)
+            Source: {displayOrg} ({displayNoticeRef})
           </span>
           <button
             onClick={onClose}
