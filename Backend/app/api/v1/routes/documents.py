@@ -887,14 +887,16 @@ async def extract_document(
             except Exception:
                 pass
             extracted_text = extract_text_from_pdf_bytes(content)
-            if not extracted_text:
+            if text and len(extracted_text.strip()) < 80:
+                extracted_text = text.strip()
+            elif not extracted_text:
                 extracted_text = f"File: {file.filename}"
         except Exception as e:
             print(f"Error reading uploaded file: {e}")
 
-    if not extracted_text:
+    if not extracted_text or extracted_text.startswith("File:"):
         if text:
-            extracted_text = text
+            extracted_text = text.strip()
         else:
             try:
                 body = await request.json()

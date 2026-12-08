@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { LoadingState } from '../components/ui/LoadingState';
+import { extractPdfTextWithOcr } from '../utils/pdfOcr';
 
 export const DocumentsPage: React.FC = () => {
   const [documents, setDocuments] = useState<any[]>([]);
@@ -74,8 +75,18 @@ export const DocumentsPage: React.FC = () => {
     formData.append('file', file);
 
     try {
-      const res = await api.extractDocument(formData);
+      let res = await api.extractDocument(formData);
+      if (res.requires_verification) {
+        const ocrText = await extractPdfTextWithOcr(file);
+        if (ocrText.length >= 40) {
+          const ocrFormData = new FormData();
+          ocrFormData.append('file', file);
+          ocrFormData.append('text', ocrText);
+          res = await api.extractDocument(ocrFormData);
+        }
+      }
       setExtractedData(res);
+      fetchDocuments();
     } catch (err: any) {
       setErrorMessage(`Extraction failed: ${err.message || 'Unable to parse document'}`);
     } finally {

@@ -5,6 +5,7 @@ import {
   ShieldCheck, FileCheck2, Trash2, RefreshCw, Eye, ArrowRight
 } from 'lucide-react';
 import { api } from '../services/api';
+import { extractPdfTextWithOcr } from '../utils/pdfOcr';
 
 export const AdmitCardPage: React.FC = () => {
   const [documents, setDocuments]       = useState<any[]>([]);
@@ -41,15 +42,25 @@ export const AdmitCardPage: React.FC = () => {
     }
   };
 
-  const runExtract = async (formData: FormData, name: string) => {
+  const runExtract = async (formData: FormData, name: string, rawFile?: File) => {
     setIsExtracting(true);
     setExtracted(null);
     setError(null);
     setSaved(false);
     setFileName(name);
     try {
-      const res = await api.extractDocument(formData);
+      let res = await api.extractDocument(formData);
+      if (res.requires_verification && rawFile) {
+        const ocrText = await extractPdfTextWithOcr(rawFile);
+        if (ocrText.length >= 40) {
+          const ocrFd = new FormData();
+          ocrFd.append('file', rawFile);
+          ocrFd.append('text', ocrText);
+          res = await api.extractDocument(ocrFd);
+        }
+      }
       setExtracted(res);
+      fetchDocs();
     } catch (e: any) {
       setError(e.message || 'Could not parse admit card PDF');
     } finally {
@@ -60,7 +71,7 @@ export const AdmitCardPage: React.FC = () => {
   const handleFile = (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    runExtract(fd, file.name);
+    runExtract(fd, file.name, file);
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
