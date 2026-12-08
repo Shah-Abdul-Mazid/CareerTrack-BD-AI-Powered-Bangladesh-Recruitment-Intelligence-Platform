@@ -8,6 +8,30 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
+def _load_dotenv_file(env_path: Path) -> None:
+    """Populate os.environ from a .env file without overriding existing env vars."""
+    if not env_path.is_file():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+                val = val[1:-1]
+            if key:
+                os.environ.setdefault(key, val)
+    except Exception:
+        pass
+
+
+_load_dotenv_file(BASE_DIR / ".env")
+_load_dotenv_file(BASE_DIR.parent / ".env")
+
+
 class Settings:
     # Project
     PROJECT_NAME: str = os.getenv("PROJECT_NAME", "CareerTrack BD")
@@ -53,7 +77,8 @@ class Settings:
     # AI / GenAI
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     OPENAI_API_BASE: str = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+    OLLAMA_URL: str = os.getenv("OLLAMA_URL", "")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "llama3.1:latest")
     EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     # ML

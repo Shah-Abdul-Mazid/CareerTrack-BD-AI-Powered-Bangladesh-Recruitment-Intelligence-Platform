@@ -26,8 +26,8 @@ const INITIAL_MESSAGES: Message[] = [
   {
     id: '1',
     sender: 'assistant',
-    text: "Hello! I am your **Bangladesh Recruitment & Career Assistant**. I track your applications for Bangladesh Bank, BSCS combined banks, and government circulars.\n\n**Urgent Notice:** Your **Bangladesh Bank Senior Officer MCQ Examination** is **tomorrow (Friday, 13 Nov 2026)** at **Shamsul Hoque Khan School & College, Jatrabari** (Roll: `116683`).\n\nHow can I help you prepare today?",
-    sources: ['Notice No: 357/2026', 'Bangladesh_Bank_Senior_Officer_26101_Admit_Card.pdf'],
+    text: "Hello! I am your **Bangladesh Recruitment & Career Assistant**. I track your applications for Bangladesh Bank, BSCS combined banks, and government circulars.\n\n**Upcoming Exam:** Your **Bangladesh Bank Assistant Director (ICT) Preliminary MCQ** (Job #328) is on **Friday, 11 Dec 2026 (04:00 PM – 05:00 PM)** at **Lalbagh Govt. Model School & College** (Roll: `109733`, Centre #6).\n\nHow can I help you prepare today?",
+    sources: ['Notice No: 96/2026', 'Admit Card AD ICT Job ID 328.pdf'],
     suggested_actions: [
       'What examinations do I have this month?',
       'Show my seat plan center details',
@@ -114,7 +114,7 @@ export const AssistantPage: React.FC = () => {
           className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition-colors"
         >
           <FileSpreadsheet className="w-3.5 h-3.5" />
-          <span>Quick Seat Plan (116683)</span>
+          <span>Quick Seat Plan (109733)</span>
         </button>
       </div>
 
@@ -211,7 +211,8 @@ export const AssistantPage: React.FC = () => {
       <SeatPlanModal
         isOpen={isSeatPlanOpen}
         onClose={() => setIsSeatPlanOpen(false)}
-        defaultRoll={116683}
+        defaultRoll={109733}
+        jobId="328"
       />
     </div>
   );
