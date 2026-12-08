@@ -635,7 +635,8 @@ def parse_recruitment_text(
         or "central bank of bangladesh" in header_lower
         or "erecruitment.bb.org.bd" in clean_lower
         or "বাংলাদেশ ব্যাংক" in clean_text
-        or job_id == "328"
+        or job_id in {"328", "332"}
+        or bool(re.search(r"(?i)(?:^|[\s_\-])bb(?:[\s_\-]|$)|bangladesh[\s_\-]*bank", fn_lower))
     ):
         org_name = "Bangladesh Bank"
     elif re.search(r"(?i)of\s+([A-Za-z\s]+Bank\s*(?:PLC|Ltd|Limited)?)", candidate_block):

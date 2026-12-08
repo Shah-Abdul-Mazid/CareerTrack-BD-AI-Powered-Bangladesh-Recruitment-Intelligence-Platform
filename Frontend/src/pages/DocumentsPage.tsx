@@ -253,6 +253,16 @@ export const DocumentsPage: React.FC = () => {
                 </div>
               )}
 
+              {extractedData.requires_verification && extractedData.notes && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-300 flex items-start space-x-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold block">Image-Only / Scanned PDF — Manual Check Recommended</span>
+                    <span>{extractedData.notes}</span>
+                  </div>
+                </div>
+              )}
+
               {saveSuccess && (
                 <div className="p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl text-xs text-emerald-300 font-semibold flex items-center space-x-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
