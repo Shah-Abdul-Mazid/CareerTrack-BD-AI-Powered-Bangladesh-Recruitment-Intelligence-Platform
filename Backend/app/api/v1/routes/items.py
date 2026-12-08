@@ -239,6 +239,49 @@ BB_357_CENTRES = [
     {"centre_no": 31, "name": "Azimpur Govt. Girls School & College", "area": "Azimpur, Dhaka", "roll_from": 234246, "roll_to": 237923, "total": 3229},
 ]
 
+# ── 6 Centers from Bangladesh Bank Notice No. 96/2026 (Job ID: 328, AD ICT) ──
+BB_96_2026_CENTRES = [
+    {"centre_no": 1, "name": "Siddheswari Girls' High School", "name_bn": "সিদ্ধেশ্বরী বালিকা উচ্চ বিদ্যালয়", "area": "30, New Bailey Road, Ramna, Dhaka-1217", "roll_from": 100001, "roll_to": 102400, "total": 2400},
+    {"centre_no": 2, "name": "Ideal College", "name_bn": "আইডিয়াল কলেজ", "area": "65, Central Road, Dhanmondi, Dhaka-1205", "roll_from": 102401, "roll_to": 104800, "total": 2400},
+    {"centre_no": 3, "name": "Government Laboratory High School", "name_bn": "গভর্নমেন্ট ল্যাবরেটরি হাই স্কুল", "area": "Mirpur Road, New Market, Dhaka-1205", "roll_from": 104801, "roll_to": 106800, "total": 2000},
+    {"centre_no": 4, "name": "Udayan Higher Secondary School", "name_bn": "উদয়ন উচ্চ মাধ্যমিক বিদ্যালয়", "area": "3/3, Fuller Road, Dhaka University Campus, Dhaka-1000", "roll_from": 106801, "roll_to": 108600, "total": 1800},
+    {"centre_no": 5, "name": "West End High School", "name_bn": "ওয়েস্ট এন্ড হাই স্কুল", "area": "Azimpur, Dhaka-1205", "roll_from": 108601, "roll_to": 109700, "total": 1100},
+    {"centre_no": 6, "name": "Lalbagh Govt. Model School & College", "name_bn": "লালবাগ সরকারি মডেল স্কুল অ্যান্ড কলেজ", "area": "43/2, Raj Narayan Dhar Road, Kellar Mor, Lalbagh, Dhaka-1211", "roll_from": 109701, "roll_to": 112198, "total": 2498},
+]
+
+SEAT_PLAN_NOTICES = {
+    "357/2026": {
+        "notice_ref": "Notice No. 357/2026",
+        "notice": "BSCS Notice No. 357/2026 (Job ID-26101 Senior Officer)",
+        "organization_name": "Combined 9 Banks & 2 FIs (BSCS)",
+        "post_name": "Senior Officer (General)",
+        "job_id": "26101",
+        "exam_date": "2026-11-13",
+        "exam_time": "03:00 PM – 04:00 PM",
+        "start_time": "03:00 PM",
+        "end_time": "04:00 PM",
+        "report_by": "02:00 PM",
+        "exam_type": "100 Marks MCQ",
+        "total_candidates": 120529,
+        "centres": BB_357_CENTRES,
+    },
+    "96/2026": {
+        "notice_ref": "Notice No. 96/2026",
+        "notice": "Bangladesh Bank Notice No. 96/2026 (Job ID-328 Assistant Director (ICT))",
+        "organization_name": "Bangladesh Bank",
+        "post_name": "Assistant Director (ICT)",
+        "job_id": "328",
+        "exam_date": "2026-12-11",
+        "exam_time": "04:00 PM – 05:00 PM",
+        "start_time": "04:00 PM",
+        "end_time": "05:00 PM",
+        "report_by": "03:00 PM",
+        "exam_type": "Preliminary Test (MCQ Type)",
+        "total_candidates": 12198,
+        "centres": BB_96_2026_CENTRES,
+    },
+}
+
 
 # ── Pydantic Schemas ──────────────────────────────────────────────────────────
 class ApplicationCreate(BaseModel):
@@ -412,24 +455,47 @@ async def get_organizations(authorization: Optional[str] = Header(None)):
     return {"organizations": orgs}
 
 
-@router.get("/seat-plan", summary="Exam seat plan lookup for Notice 357/2026")
-async def get_seat_plan(roll: Optional[int] = Query(None)):
+@router.get("/seat-plan", summary="Exam seat plan lookup for BSCS & Bangladesh Bank notices")
+async def get_seat_plan(
+    roll: Optional[int] = Query(None),
+    job_id: Optional[str] = Query(None),
+    notice: Optional[str] = Query(None),
+):
+    # Select notice: by explicit notice ref, by job_id, or default to 357/2026 (unless job_id=328)
+    selected = SEAT_PLAN_NOTICES["357/2026"]
+    if notice and notice in SEAT_PLAN_NOTICES:
+        selected = SEAT_PLAN_NOTICES[notice]
+    elif job_id:
+        for n in SEAT_PLAN_NOTICES.values():
+            if n["job_id"] == str(job_id).strip():
+                selected = n
+                break
+
+    centres = selected["centres"]
     matched_center = None
     if roll:
-        for c in BB_357_CENTRES:
+        for c in centres:
             if c["roll_from"] <= roll <= c["roll_to"]:
                 matched_center = c
                 break
 
     return {
-        "notice": "BSCS Notice No. 357/2026 (Job ID-26101 Senior Officer)",
-        "exam_date": "2026-11-13",
-        "exam_time": "03:00 PM – 04:00 PM",
-        "report_by": "02:00 PM",
-        "total_candidates": 120529,
-        "total_centres": len(BB_357_CENTRES),
-        "centres": BB_357_CENTRES,
-        "centers": BB_357_CENTRES,
+        "notice": selected["notice"],
+        "notice_ref": selected["notice_ref"],
+        "organization_name": selected["organization_name"],
+        "post_name": selected["post_name"],
+        "job_id": selected["job_id"],
+        "exam_date": selected["exam_date"],
+        "exam_time": selected["exam_time"],
+        "report_by": selected["report_by"],
+        "total_candidates": selected["total_candidates"],
+        "total_centres": len(centres),
+        "centres": centres,
+        "centers": centres,
+        "available_notices": [
+            {"key": k, "notice_ref": v["notice_ref"], "job_id": v["job_id"], "organization_name": v["organization_name"], "post_name": v["post_name"]}
+            for k, v in SEAT_PLAN_NOTICES.items()
+        ],
         "roll": roll,
         "matched": matched_center is not None,
         "centre": matched_center,
@@ -437,7 +503,7 @@ async def get_seat_plan(roll: Optional[int] = Query(None)):
         "message": (
             f"Roll {roll} allocated to Centre #{matched_center['centre_no']}: {matched_center['name']}, {matched_center['area']}"
             if matched_center
-            else ("Enter roll number to locate your center" if not roll else f"Roll {roll} not found in Notice 357/2026")
+            else ("Enter roll number to locate your center" if not roll else f"Roll {roll} not found in {selected['notice_ref']}")
         ),
     }
 
@@ -697,31 +763,32 @@ async def attach_pdf_to_application(
             target["seat_plan_pdf_url"] = file_link
             target["seat_plan_status"] = "Seat Plan Ready"
             target["status"] = "Exam Scheduled"
-            # Auto match center for candidate roll
+            # Auto match center for candidate roll using the matching notice for this job_id
+            selected_notice = SEAT_PLAN_NOTICES["96/2026"] if str(target.get("job_id", "")).strip() == "328" else SEAT_PLAN_NOTICES["357/2026"]
             cand_roll = target.get("roll_number")
             if cand_roll and str(cand_roll).isdigit():
                 roll_int = int(cand_roll)
-                for c in BB_357_CENTRES:
+                for c in selected_notice["centres"]:
                     if c["roll_from"] <= roll_int <= c["roll_to"]:
                         target["center_name"] = c["name"]
                         target["center_address"] = c["area"]
-                        target["exam_date"] = "2026-11-13"
-                        target["exam_time"] = "03:00 PM – 04:00 PM"
-                        target["reporting_time"] = "02:00 PM"
+                        target["exam_date"] = selected_notice["exam_date"]
+                        target["exam_time"] = selected_notice["exam_time"]
+                        target["reporting_time"] = selected_notice["report_by"]
                         target["examinations"] = [{
                             "id": 1,
                             "item_id": target["id"],
-                            "exam_type": "100 Marks MCQ",
-                            "exam_date": "2026-11-13",
-                            "start_time": "03:00 PM",
-                            "end_time": "04:00 PM",
-                            "reporting_time": "02:00 PM",
+                            "exam_type": selected_notice["exam_type"],
+                            "exam_date": selected_notice["exam_date"],
+                            "start_time": selected_notice["start_time"],
+                            "end_time": selected_notice["end_time"],
+                            "reporting_time": selected_notice["report_by"],
                             "center_name": c["name"],
                             "center_address": c["area"],
                             "status": "Scheduled",
                             "schedule_status": "confirmed",
                             "verified": True,
-                            "source_notice_ref": "Notice No. 357/2026",
+                            "source_notice_ref": selected_notice["notice_ref"],
                         }]
                         break
 

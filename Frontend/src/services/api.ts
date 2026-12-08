@@ -64,6 +64,10 @@ export interface SeatPlanResponse {
   total_candidates?: number;
   total_centres?: number;
   notice?: string;
+  notice_ref?: string;
+  organization_name?: string;
+  post_name?: string;
+  job_id?: string;
   centres?: SeatPlanCentre[];
   centers?: SeatPlanCentre[];
   // Roll-specific lookup fields
@@ -213,9 +217,13 @@ export const api = {
   },
 
   // ── Seat Plan ─────────────────────────────────────────────────────────────
-  getSeatPlan: (roll?: number): Promise<SeatPlanResponse> => {
-    const query = roll ? `?roll=${roll}` : '';
-    return request<SeatPlanResponse>(`/items/seat-plan${query}`);
+  getSeatPlan: (roll?: number, options?: { jobId?: string; notice?: string }): Promise<SeatPlanResponse> => {
+    const params = new URLSearchParams();
+    if (roll) params.append('roll', String(roll));
+    if (options?.jobId) params.append('job_id', options.jobId);
+    if (options?.notice) params.append('notice', options.notice);
+    const qs = params.toString();
+    return request<SeatPlanResponse>(`/items/seat-plan${qs ? `?${qs}` : ''}`);
   },
 
   getSeniorOfficerCenters: async (roll?: number): Promise<SeniorOfficerCenterResponse> => {

@@ -160,6 +160,10 @@ class DocumentExtractionResponse(BaseModel):
     status: str = "Submitted"               # "Submitted", "Admit Available", "Exam Scheduled"
     admit_card_available: bool = False
     seat_plan_status: Optional[str] = None  # "Included in Admit", "Seat Plan Ready", "Pending", or None
+    notice_ref: Optional[str] = None
+    reporting_time: Optional[str] = None
+    total_candidates: Optional[int] = None
+    centres: Optional[List[Any]] = None
     submit_pdf_url: Optional[str] = None
     admit_pdf_url: Optional[str] = None
     seat_plan_pdf_url: Optional[str] = None
@@ -211,7 +215,84 @@ def extract_photo_from_pdf_bytes(file_bytes: bytes) -> Optional[str]:
     return None
 
 
-# ── PDF Text Extraction (pypdf + RapidOCR fallback) ───────────────────────────
+# ── Bengali / Digit Helpers & Scanned PDF Detection ──────────────────────────
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def _bn_to_en(text: str) -> str:
+    return text.translate(_BN_DIGITS) if text else ""
+
+
+def _is_scanned_image_pdf(file_bytes: Optional[bytes]) -> bool:
+    if not file_bytes:
+        return False
+    try:
+        import pypdf
+        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
+        if not reader.pages:
+            return False
+        text_len = sum(len((p.extract_text() or "").strip()) for p in reader.pages)
+        has_images = any(len(p.images) > 0 for p in reader.pages)
+        return text_len < 80 and has_images
+    except Exception:
+        return False
+
+
+def _ocr_with_vision_api(img_bytes: bytes) -> str:
+    """Optional Vision OCR using Gemini or OpenAI if an API key is configured."""
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not gemini_key and not openai_key:
+        return ""
+    try:
+        import httpx
+        b64 = base64.b64encode(img_bytes).decode("utf-8")
+        prompt = (
+            "Extract all text verbatim from this Bangladesh recruitment document "
+            "(Bengali and English), preserving table rows, roll ranges, dates, times, "
+            "notice number, Job ID, and center names/addresses."
+        )
+        if gemini_key:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+            payload = {
+                "contents": [{
+                    "parts": [
+                        {"text": prompt},
+                        {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
+                    ]
+                }]
+            }
+            resp = httpx.post(url, json=payload, timeout=20.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        if openai_key:
+            base_url = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1").rstrip("/")
+            payload = {
+                "model": os.getenv("LLM_MODEL", "gpt-4o-mini"),
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                }],
+                "max_tokens": 1800,
+            }
+            resp = httpx.post(
+                f"{base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {openai_key}"},
+                json=payload,
+                timeout=20.0,
+            )
+            if resp.status_code == 200:
+                return resp.json()["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        print(f"Vision OCR fallback notice: {e}")
+    return ""
+
+
+# ── PDF Text Extraction (pypdf + RapidOCR / Vision fallback) ──────────────────
 def extract_text_from_pdf_bytes(file_bytes: bytes) -> str:
     text_content = []
     reader = None
@@ -229,10 +310,10 @@ def extract_text_from_pdf_bytes(file_bytes: bytes) -> str:
 
     # If document is a scanned image PDF, use OCR
     if len(extracted) < 80 and reader is not None and len(reader.pages) > 0 and len(reader.pages[0].images) > 0:
+        img_data = reader.pages[0].images[0].data
         try:
             from rapidocr_onnxruntime import RapidOCR
             ocr = RapidOCR()
-            img_data = reader.pages[0].images[0].data
             result, _ = ocr(img_data)
             if result:
                 ocr_text = "\n".join([line[1] for line in result])
@@ -241,9 +322,17 @@ def extract_text_from_pdf_bytes(file_bytes: bytes) -> str:
         except Exception as ocr_err:
             print(f"RapidOCR fallback notice: {ocr_err}")
 
+        if len(extracted) < 80:
+            vision_text = _ocr_with_vision_api(img_data)
+            if len(vision_text) > len(extracted):
+                extracted = vision_text
+
     if not extracted:
         try:
-            extracted = file_bytes.decode("utf-8", errors="ignore").strip()
+            decoded = file_bytes.decode("utf-8", errors="ignore").strip()
+            # Avoid returning raw PDF binary streams as extracted text
+            if not decoded.startswith("%PDF-"):
+                extracted = decoded
         except Exception:
             pass
     return extracted
@@ -273,12 +362,19 @@ def parse_recruitment_text(
     candidate_block = clean_text[: edu_match.start()] if edu_match else clean_text
 
     # 2. Document Classification (3 Types: Seat Plan, Admit Card, Application Submit)
+    norm_text = _bn_to_en(clean_text)
+    is_scanned_pdf = _is_scanned_image_pdf(file_bytes)
+    fn_hints_admit = bool(re.search(r"(?i)admit|applicant|tracking|cv", fn_lower))
+    fn_hints_seat = bool(re.search(r"(?i)seat|plan|center|centre|venue|notice|96|357|schedule", fn_lower))
+
     is_seat_plan = bool(
         re.search(
-            r"(?i)seat\s*plan|starting\s*roll|ending\s*roll|cixÿv\s*†K‡›`ªi\s*ZvwjKv|আসন\s*বিন্যাস|Notice\s*No\.?\s*357",
-            clean_text,
+            r"(?i)seat\s*plan|starting\s*roll|ending\s*roll|cixÿv\s*†K‡›`ªi\s*ZvwjKv|"
+            r"আসন\s*বিন্যাস|কেন্দ্র\s*তালিকা|কেন্দ্রের\s*নাম|রোল\s*নম্বর|"
+            r"Notice\s*No\.?\s*(?:357|96)|বিজ্ঞপ্তি\s*নং\s*[:\-]?\s*(?:96|357)/2026",
+            norm_text,
         )
-    )
+    ) or (is_scanned_pdf and (fn_hints_seat or not fn_hints_admit))
     is_admit = bool(re.search(r"(?i)\badmit\s*card\b|প্রবেশপত্র", clean_text)) and not is_seat_plan
     is_app_copy = bool(re.search(r"(?i)applicant(?:'s)?\s*copy|\[\s*paid\s*\]", clean_text))
     is_tracking = bool(re.search(r"(?i)print\s*tracking\s*page|cv\s*identification\s*number|thank\s*you[^.\n]*for\s*submitting", clean_text))
@@ -415,13 +511,17 @@ def parse_recruitment_text(
         if mp2:
             post_name = mp2.group(1).strip()
         else:
-            mp3 = re.search(r"(?i)\bPost\s*:\s*([^\n(]+)", candidate_block)
+            mp3 = re.search(r"(?i)\bPost\s*[:\-]\s*([^\n\[]+)", candidate_block)
             if mp3:
                 post_name = mp3.group(1).strip()
 
     # Clean post name brackets and normalize
     post_name = re.sub(r"\s+", " ", post_name).strip()
-    if "assistant database administrator" in post_name.lower():
+    if "assistant director" in post_name.lower() and "ict" in post_name.lower():
+        post_name = "Assistant Director (ICT)"
+    elif "সহকারী পরিচালক" in post_name and ("আইসিটি" in post_name or "ict" in post_name.lower()):
+        post_name = "Assistant Director (ICT)"
+    elif "assistant database administrator" in post_name.lower():
         post_name = "Assistant Database Administrator (Grade-9)"
     elif "assistant engineer (it)" in post_name.lower() or "assistant maintenance engineer" in post_name.lower():
         post_name = "Assistant Engineer (IT)/ Assistant Maintenance Engineer (Grade-9)"
@@ -440,6 +540,8 @@ def parse_recruitment_text(
             post_name = "Assistant Programmer (Grade-9)"
         elif "bogmc" in fn_lower or "petrobangla" in fn_lower:
             post_name = "Assistant Manager (CSE/IT)"
+        elif "ict" in fn_lower or "328" in fn_lower:
+            post_name = "Assistant Director (ICT)"
 
     # 13. Tracking ID, User ID, Ref No, Job ID
     user_id = None
@@ -447,67 +549,92 @@ def parse_recruitment_text(
     if mu:
         user_id = mu.group(1).strip()
     else:
-        fn_user = re.search(r"(?:UID=|BOGMC_)([A-Z0-9]{6,15})", filename, re.I)
-        if fn_user:
-            user_id = fn_user.group(1).strip()
+        mcv = re.search(r"(?i)\bCV\s*I[dD]\s*[:|\-]?\s*([A-Za-z0-9\-]{5,20})", candidate_block)
+        if mcv:
+            user_id = mcv.group(1).strip()
+        else:
+            fn_user = re.search(r"(?:UID=|BOGMC_)([A-Z0-9]{6,15})", filename, re.I)
+            if fn_user:
+                user_id = fn_user.group(1).strip()
 
     tracking_id = None
-    mtr = re.search(r"\b(\d{5}-\d{7}-\d{6})\b", clean_text)
+    job_id = "TBA"
+    mtr = re.search(r"\b(\d{2,6}-\d{6,8}-\d{5,7})\b", clean_text)
     if mtr:
         tracking_id = mtr.group(1)
         job_id = tracking_id.split("-")[0]
     else:
-        mtr2 = re.search(r"(?i)(?:tracking\s*number\s*is|application\s*tracking\s*number\s*is)\s*([A-Za-z0-9\-]+)", clean_text)
+        mtr2 = re.search(
+            r"(?i)(?:tracking\s*(?:id|number(?:\s*is)?)|application\s*tracking\s*number\s*is)\s*[:|\-]?\s*([A-Za-z0-9\-]+)",
+            clean_text,
+        )
         if mtr2:
             tracking_id = mtr2.group(1).strip()
             job_id = tracking_id.split("-")[0] if "-" in tracking_id else (user_id or "TBA")
-        else:
-            job_id = user_id or "TBA"
+        elif user_id and not re.match(r"^\d{6,8}-\d{5,7}$", user_id):
+            job_id = user_id
+
+    # Explicit Job ID in document (e.g., "(Job ID: 328)")
+    m_job_id = re.search(r"(?i)\bJob\s*ID\s*[:|\-]?\s*(\d{2,6})\b", norm_text)
+    if m_job_id:
+        job_id = m_job_id.group(1).strip()
 
     ref_no = None
     mref = re.search(r"(?i)(?:Ref\.\s*No\.|Circular\s*Ref\.\s*No\.?)\s*[:|\-]?\s*([0-9.\-]+(?:[A-Za-z0-9.\-]+)?,?\s*Dated:[^\n]+)", clean_text)
     if mref:
         ref_no = mref.group(1).strip()
+    else:
+        m_circ = re.search(r"(?i)\(?\s*(Job\s*Circular\s*No\.?\s*[^\n)]+)\)?", clean_text)
+        if m_circ:
+            ref_no = m_circ.group(1).strip()
 
-    if "26101" in clean_text or "26101" in fn_lower:
-        job_id = "26101"
-    elif "26109" in clean_text or "26109" in fn_lower:
-        job_id = "26109"
-    elif "26107" in clean_text or "26107" in fn_lower:
-        job_id = "26107"
-    elif "26106" in clean_text or "26106" in fn_lower:
-        job_id = "26106"
-    elif "26108" in clean_text or "26108" in fn_lower:
-        job_id = "26108"
-    elif "26105" in clean_text or "26105" in fn_lower:
-        job_id = "26105"
-    elif "26104" in clean_text or "26104" in fn_lower:
-        job_id = "26104"
+    for known_id in ("26101", "26109", "26107", "26106", "26108", "26105", "26104", "328"):
+        if re.search(rf"\b{known_id}\b", norm_text) or known_id in fn_lower:
+            job_id = known_id
+            break
 
     # 14. Organization
     header_block = clean_text[:450]
+    header_lower = header_block.lower()
+    clean_lower = clean_text.lower()
+    is_bscs = (
+        "bankers' selection" in clean_lower
+        or "bankers selection" in clean_lower
+        or "bscs" in clean_lower
+        or "info.bscs" in clean_lower
+        or "combined" in clean_lower
+        or job_id in {"26101", "26104", "26105", "26106", "26107", "26108", "26109"}
+    )
     org_name = "Government Recruitment Authority"
-    if "teletalk" in header_block.lower():
+    if "teletalk" in header_lower:
         org_name = "Teletalk Bangladesh Limited"
-    elif "petrobangla" in header_block.lower() or "oil, gas" in header_block.lower() or "bogmc" in fn_lower:
+    elif "petrobangla" in header_lower or "oil, gas" in header_lower or "bogmc" in fn_lower:
         org_name = "Bangladesh Oil, Gas and Mineral Corporation (Petrobangla)"
-    elif "hi-tech park" in header_block.lower() or "bhtpa" in header_block.lower() or "bhtpa" in fn_lower:
+    elif "hi-tech park" in header_lower or "bhtpa" in header_lower or "bhtpa" in fn_lower:
         org_name = "Bangladesh Hi-Tech Park Authority (BHTPA)"
-    elif "bangladesh bank" in header_block.lower() or "bankers' selection" in header_block.lower():
-        if "senior officer" in post_name.lower():
+    elif is_bscs:
+        if "26109" in job_id:
+            org_name = "Sonali Bank PLC"
+        elif "26108" in job_id:
+            org_name = "Karmasangsthan Bank"
+        elif job_id in {"26104", "26106", "26107"}:
+            org_name = "Combined 8 Banks"
+        elif "26105" in job_id:
+            org_name = "Combined 10 Banks"
+        elif "senior officer" in post_name.lower() or "26101" in job_id:
             org_name = "Combined 9 Banks & 2 FIs"
         else:
             org_name = "Combined Banks (BSCS)"
+    elif (
+        "bangladesh bank" in header_lower
+        or "central bank of bangladesh" in header_lower
+        or "erecruitment.bb.org.bd" in clean_lower
+        or "বাংলাদেশ ব্যাংক" in clean_text
+        or job_id == "328"
+    ):
+        org_name = "Bangladesh Bank"
     elif re.search(r"(?i)of\s+([A-Za-z\s]+Bank\s*(?:PLC|Ltd|Limited)?)", candidate_block):
         org_name = re.search(r"(?i)of\s+([A-Za-z\s]+Bank\s*(?:PLC|Ltd|Limited)?)", candidate_block).group(1).strip()
-    elif "26109" in job_id:
-        org_name = "Sonali Bank PLC"
-    elif "26108" in job_id:
-        org_name = "Karmasangsthan Bank"
-    elif "26107" in job_id or "26106" in job_id or "26104" in job_id:
-        org_name = "Combined 8 Banks"
-    elif "26105" in job_id:
-        org_name = "Combined 10 Banks"
 
     org_name = re.sub(r"\s+", " ", org_name).strip()
 
@@ -525,6 +652,10 @@ def parse_recruitment_text(
     exam_date = None
     exam_time = None
     center_name = None
+    notice_ref = None
+    reporting_time = None
+    total_candidates = None
+    centres_list = None
     schedule_status = "not_scheduled"
     seat_plan_status = None
     matched_apps = []
@@ -548,42 +679,74 @@ def parse_recruitment_text(
         admit_available = True
         seat_plan_status = "Seat Plan Ready"
         schedule_status = "confirmed"
-        exam_date = "2026-11-13"
-        exam_time = "03:00 PM – 04:00 PM"
-        center_name = "Shamsul Hoque Khan School & College"
 
-        # Search existing applications and match by candidate Roll Number
         try:
-            from app.api.v1.routes.items import _load_apps, _save_apps, BB_357_CENTRES
+            from app.api.v1.routes.items import _load_apps, _save_apps, SEAT_PLAN_NOTICES
+
+            is_bscs_357 = bool(
+                re.search(r"(?i)357/2026|357\b|26101|120,?529|cixÿv|shamsul\s*hoque|milestone\s*college|bankers'?\s*selection|bscs", norm_text)
+                or "357" in fn_lower
+                or "26101" in fn_lower
+            )
+            is_bb_96 = bool(
+                re.search(r"(?i)96/2026|328\b|12,?198|সহকারী\s*পরিচালক|assistant\s*director\s*\(ict\)|সিদ্ধেশ্বরী|লালবাগ|বাংলাদেশ\s*ব্যাংক|bangladesh\s*bank", norm_text)
+                or "96" in fn_lower
+                or "328" in fn_lower
+                or "ict" in fn_lower
+                or (is_scanned_pdf and not is_bscs_357)
+            )
+
+            if is_bscs_357 and not is_bb_96:
+                selected_notice = SEAT_PLAN_NOTICES["357/2026"]
+            elif is_bb_96:
+                selected_notice = SEAT_PLAN_NOTICES["96/2026"]
+            else:
+                selected_notice = SEAT_PLAN_NOTICES["357/2026"]
+
+            org_name = selected_notice["organization_name"]
+            post_name = selected_notice["post_name"]
+            job_id = selected_notice["job_id"]
+            notice_ref = selected_notice["notice_ref"]
+            exam_date = selected_notice["exam_date"]
+            exam_time = selected_notice["exam_time"]
+            reporting_time = selected_notice["report_by"]
+            total_candidates = selected_notice["total_candidates"]
+            centres_list = selected_notice["centres"]
+            center_name = centres_list[0]["name"] if centres_list else "To Be Announced"
+
+            # Search existing applications and match by candidate Roll Number (and Job ID when present)
             apps = _load_apps()
             for app in apps:
+                app_job_id = str(app.get("job_id") or "").strip()
+                if app_job_id and app_job_id != "TBA" and app_job_id != job_id:
+                    continue
                 r_num = app.get("roll_number")
                 if r_num and str(r_num).isdigit():
                     roll_int = int(r_num)
-                    for c in BB_357_CENTRES:
+                    for c in centres_list:
                         if c["roll_from"] <= roll_int <= c["roll_to"]:
                             app["center_name"] = c["name"]
                             app["center_address"] = c["area"]
                             app["exam_date"] = exam_date
                             app["exam_time"] = exam_time
-                            app["reporting_time"] = "02:00 PM"
+                            app["reporting_time"] = reporting_time
                             app["seat_plan_status"] = "Seat Plan Ready"
                             app["status"] = "Exam Scheduled"
                             app["admit_card_available"] = True
                             app["examinations"] = [{
                                 "id": 1,
                                 "item_id": app["id"],
-                                "exam_type": "100 Marks MCQ",
+                                "exam_type": selected_notice["exam_type"],
                                 "exam_date": exam_date,
-                                "start_time": "03:00 PM",
-                                "end_time": "04:00 PM",
-                                "reporting_time": "02:00 PM",
+                                "start_time": selected_notice["start_time"],
+                                "end_time": selected_notice["end_time"],
+                                "reporting_time": reporting_time,
                                 "center_name": c["name"],
                                 "center_address": c["area"],
                                 "status": "Scheduled",
                                 "schedule_status": "confirmed",
                                 "verified": True,
-                                "source_notice_ref": "Notice No. 357/2026"
+                                "source_notice_ref": notice_ref,
                             }]
                             matched_apps.append({
                                 "id": app["id"],
@@ -672,6 +835,10 @@ def parse_recruitment_text(
         status=status_val,
         admit_card_available=admit_available,
         seat_plan_status=seat_plan_status,
+        notice_ref=notice_ref,
+        reporting_time=reporting_time,
+        total_candidates=total_candidates,
+        centres=centres_list,
         matched_applications=matched_apps,
         notes=notes,
         raw_text_snippet=clean_text[:300],
