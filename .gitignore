@@ -35,5 +35,8 @@ careertrack_apps.json
 careertrack_docs.json
 test_*.py
 *.png
+!Frontend/public/*.png
+!Frontend/src/**/*.png
+!Frontend/android/app/src/main/res/mipmap-*/**/*.png
 account_sid_crop.png
 
